@@ -111,6 +111,18 @@ function createForm5(parent){
 }
 const STATUS={draft:"טיוטה",pending5:"ממתין להשלמת טופס 5 לפני שליחה למשרד",office:"נשלח למייל המשרד — ממתין לאישור ולשמירה בפריוריטי",approved:"אושר ונשלח ללקוח"};
 
+/* מייל הלקוח כפי שיופיע במייל שהמשרד מקבל — לשליחה מהירה ללקוח */
+function customerMailLine(j){
+  const email=(j.contact.email||"").trim();
+  const who=[j.contact.name,j.contact.mobile].filter(Boolean).join(" · ");
+  if(!email)return `<div class="hint" style="margin:10px auto;max-width:520px;text-align:center">
+    <b>מייל לקוח: חסר בקריאה</b>${who?`<br><span class="small">${esc(who)}</span>`:""}</div>`;
+  return `<div class="hint" style="margin:10px auto;max-width:520px;text-align:center">
+    <b>מייל הלקוח לשליחה מהירה:</b>
+    <a href="mailto:${esc(email)}" style="font-weight:700">${esc(email)}</a>
+    ${who?`<br><span class="small">${esc(who)}</span>`:""}</div>`;
+}
+
 function toast(msg,err){
   const t=$("#toast");t.innerHTML=`<div class="toast${err?" err":""}">${esc(msg)}</div>`;
   setTimeout(()=>t.innerHTML="",3400);
@@ -163,6 +175,7 @@ function renderList(){
       <h3>${esc(j.property.asset_name)}</h3>
       <div class="meta">${esc(j.property.asset_nature)} · ${esc(j.inspection.asset_address)}<br>
       תאריך בדיקה: ${esc(j.inspection.date)} · טכנאי: ${esc(j.maintenance.technician_name)} (עובד ${esc(j.employee)})</div>
+      ${session.role==="office"?customerMailLine(j):""}
       <div style="margin-top:8px"><span class="tag form">טופס ${j.form}</span>
       <span class="tag ${j.status}">${STATUS[j.status]}</span>
       ${j.parentId?`<span class="tag">מקושר לטופס 4 של אותו לקוח</span>`:""}
@@ -213,6 +226,7 @@ function renderEditor(id){
     <p class="sub" style="margin:0">${j.form==="5"
       ?"טופס 5 לאותו לקוח — פרטי הלקוח הועתקו מטופס 4. מלא לוחות, תקינות וחתימה."
       :"הפרטים מולאו מהביקורת הקודמת — אמת, תקן רק מה שהשתנה, ורשום תקין או ליקויים."}</p>
+    ${office?customerMailLine(j):""}
     <div class="chips">${sections.map(([sid,t])=>`<button class="chip" data-scroll="${sid}">${t}</button>`).join("")}</div>
   </div>
 
@@ -451,6 +465,7 @@ function renderSent(j){
       שים לב: זו הדגמה — לא נשלח מייל אמיתי, והשמירה בפריוריטי תופעל בעתיד,
       לאחר חיבור ה-API לפריוריטי ואישור המשרד.
     </p>
+    ${customerMailLine(j)}
     <button class="btn ok block" id="sentBack">חזרה לקריאות שלי</button>
     <button class="btn sec block" data-sent-pdf="${form4.id}" style="margin-top:10px">הפק PDF מלא — טופס 4</button>
     ${both?`<button class="btn sec block" data-sent-pdf="${form5.id}" style="margin-top:10px">הפק PDF מלא — טופס 5</button>`:""}
