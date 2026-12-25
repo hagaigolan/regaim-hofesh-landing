@@ -89,7 +89,7 @@ let currentId=null;
 function save(){try{localStorage.setItem(LS,JSON.stringify(jobs))}catch(e){}}
 save();
 const jobById=id=>jobs.find(j=>j.id===id);
-const STATUS={draft:"טיוטה",office:"ממתין לאישור משרד",approved:"אושר ונשלח ללקוח"};
+const STATUS={draft:"טיוטה",office:"נשלח למייל המשרד — ממתין לאישור ולשמירה בפריוריטי",approved:"אושר ונשלח ללקוח"};
 
 function toast(msg,err){
   const t=$("#toast");t.innerHTML=`<div class="toast${err?" err":""}">${esc(msg)}</div>`;
@@ -309,7 +309,12 @@ function renderEditor(id){
   $("#btnSave").onclick=()=>{save();toast("הטיוטה נשמרה")};
   $("#btnPdf").onclick=async()=>{try{await openPdf(j)}catch(e){toast("הפקת ה-PDF נכשלה: "+e.message,true)}};
   const send=$("#btnSend");
-  if(send)send.onclick=()=>{j.status="office";save();toast("הקריאה נשלחה למשרד לאישור");renderList()};
+  if(send)send.onclick=()=>{
+    j.status="office";
+    j.sent_to_office={email:"queued",priority:"pending",at:new Date().toISOString()};
+    save();
+    renderSent(j);
+  };
   const appr=$("#btnApprove");
   if(appr)appr.onclick=async()=>{
     j.status="approved";save();
@@ -319,6 +324,29 @@ function renderEditor(id){
   };
   window.scrollTo(0,0);
   initHideOnScroll();
+}
+
+/* ---------- אישור שליחה למשרד ---------- */
+function renderSent(j){
+  currentId=null;$("#bottom").innerHTML="";window.onscroll=null;
+  $("#app").innerHTML=`
+  <div class="card" style="text-align:center;padding:28px 18px">
+    <div style="font-size:52px;line-height:1">✓</div>
+    <h1 style="margin:12px 0 8px">הקובץ נשלח למייל המשרד</h1>
+    <p class="sub" style="margin:0 auto 14px;max-width:520px">
+      הטופס המלא של <b>${esc(j.property.asset_name||"הקריאה")}</b> נשלח למייל המשרד וממתין לאישור.
+      לאחר אישור המשרד הקובץ יישמר בפריוריטי, בקריאה המתאימה.
+    </p>
+    <p class="small" style="max-width:520px;margin:0 auto 18px">
+      שים לב: זו הדגמה — לא נשלח מייל אמיתי, והשמירה בפריוריטי תופעל בעתיד,
+      לאחר חיבור ה-API לפריוריטי ואישור המשרד.
+    </p>
+    <button class="btn ok block" id="sentBack">חזרה לקריאות שלי</button>
+    <button class="btn sec block" id="sentPdf" style="margin-top:10px">הפק PDF מלא</button>
+  </div>`;
+  $("#sentBack").onclick=renderList;
+  $("#sentPdf").onclick=async()=>{try{await openPdf(j)}catch(e){toast("הפקת ה-PDF נכשלה: "+e.message,true)}};
+  window.scrollTo(0,0);
 }
 
 let lastY=0;
