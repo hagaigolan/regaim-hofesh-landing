@@ -65,10 +65,13 @@ function seedJobs(){
   Object.assign(a.inspection,{date:"28/12/2026",next_date:"28/12/2027",holder_name:"מרכז קניות הדוגמה בעמ",asset_address:"רחוב ההמחשה 10 ראשון לציון"});
   a.form4.panel={type:"addressable",model:"DEMO-PANEL-100",manufacturer:"יצרן לדוגמה"};
   a.form4.install_date="15/03/2018";a.form4.section3.owner_name="דנה לדוגמה";a.form4.section3.owner_date="28/12/2026";
-  const b=baseJob({form:"5",employee:"1002"});
+  const b=baseJob({form:"4",employee:"1002"});
   Object.assign(b.property,{file_no:"100000002",asset_name:"מלון נופש לדוגמה בעמ",asset_nature:"בית מלון",company_id:"510000002",city:"אילת",street:"שדרות ההמחשה",house_no:"25",zip:"8800002",po_box:"2002"});
   Object.assign(b.contact,{name:"יוסי לדוגמה",role:"מנהל אחזקה",mobile:"050-0000002",email:"yossi@example.co.il"});
   Object.assign(b.inspection,{date:"29/12/2026",next_date:"29/12/2027",holder_name:"מלון נופש לדוגמה בעמ",asset_address:"שדרות ההמחשה 25 אילת"});
+  b.form4.panel={type:"addressable",model:"DEMO-PANEL-300",manufacturer:"יצרן לדוגמה"};
+  b.form4.install_date="20/05/2019";b.form4.section3.owner_name="יוסי לדוגמה";b.form4.section3.owner_date="29/12/2026";
+  b.form4.dialer_phones="050-0000002";
   b.form5.declarant_id="000000002";
   const c=baseJob({form:"4",employee:"1001"});
   Object.assign(c.property,{file_no:"100000003",asset_name:"אלפא לוגיסטיקה לדוגמה בעמ",asset_nature:"מחסן לוגיסטי",company_id:"510000003",city:"חולון",street:"רחוב התעשייה לדוגמה",house_no:"7",zip:"5800003",po_box:"3003"});
@@ -81,7 +84,7 @@ function seedJobs(){
 }
 
 /* ---------- מצב ---------- */
-const LS="fireFormsDemoV1";
+const LS="fireFormsDemoV2";
 let jobs;
 try{jobs=JSON.parse(localStorage.getItem(LS))||seedJobs()}catch(e){jobs=seedJobs()}
 let session=null; /* {role:'tech',employee} | {role:'office'} */
@@ -89,6 +92,23 @@ let currentId=null;
 function save(){try{localStorage.setItem(LS,JSON.stringify(jobs))}catch(e){}}
 save();
 const jobById=id=>jobs.find(j=>j.id===id);
+const linkedForm5=parentId=>jobs.find(j=>j.parentId===parentId&&j.form==="5");
+function createForm5(parent){
+  const existing=linkedForm5(parent.id);
+  if(existing)return existing;
+  const j=baseJob({form:"5",employee:parent.employee,parentId:parent.id});
+  j.property=JSON.parse(JSON.stringify(parent.property));
+  j.contact=JSON.parse(JSON.stringify(parent.contact));
+  j.maintenance=JSON.parse(JSON.stringify(parent.maintenance));
+  j.inspection=JSON.parse(JSON.stringify(parent.inspection));
+  j.form5.declarant_name=parent.maintenance.technician_name;
+  j.form5.declarant_id=parent.form5?.declarant_id||"";
+  j.graphics={tech_sig:parent.graphics?.tech_sig||"",owner_sig:"",stamp:parent.graphics?.stamp!==false};
+  const idx=jobs.findIndex(x=>x.id===parent.id);
+  jobs.splice(idx+1,0,j);
+  save();
+  return j;
+}
 const STATUS={draft:"טיוטה",office:"נשלח למייל המשרד — ממתין לאישור ולשמירה בפריוריטי",approved:"אושר ונשלח ללקוח"};
 
 function toast(msg,err){
@@ -127,7 +147,8 @@ function renderLogin(){
 
 /* ---------- רשימת קריאות ---------- */
 function visibleJobs(){
-  return session.role==="office"?jobs:jobs.filter(j=>String(j.employee)===String(session.employee));
+  /* לטכנאי מוצג תמיד רק טופס 4; טופס 5 נוצר רק בסיום, לבחירתו. משרד רואה את שני הטפסים. */
+  return session.role==="office"?jobs:jobs.filter(j=>j.form==="4"&&String(j.employee)===String(session.employee));
 }
 function renderList(){
   currentId=null;$("#bottom").innerHTML="";
@@ -143,7 +164,11 @@ function renderList(){
       <div class="meta">${esc(j.property.asset_nature)} · ${esc(j.inspection.asset_address)}<br>
       תאריך בדיקה: ${esc(j.inspection.date)} · טכנאי: ${esc(j.maintenance.technician_name)} (עובד ${esc(j.employee)})</div>
       <div style="margin-top:8px"><span class="tag form">טופס ${j.form}</span>
-      <span class="tag ${j.status}">${STATUS[j.status]}</span></div>
+      <span class="tag ${j.status}">${STATUS[j.status]}</span>
+      ${j.parentId?`<span class="tag">מקושר לטופס 4 של אותו לקוח</span>`:""}
+      ${j.form==="4"&&linkedForm5(j.id)?`<span class="tag office">טופס 5: ${STATUS[linkedForm5(j.id).status]}</span>`:""}</div>
+      ${session.role!=="office"&&j.form==="4"&&linkedForm5(j.id)&&linkedForm5(j.id).status==="draft"
+        ?`<button class="btn sec block" data-open5="${linkedForm5(j.id).id}">המשך מילוי טופס 5</button>`:""}
     </div>`).join(""):`<div class="card"><p>אין קריאות למספר העובד הזה.</p></div>`}
   <div class="card">
     <h2 class="sec">ייבוא מפריוריטי</h2>
@@ -152,7 +177,13 @@ function renderList(){
       <input type="file" id="csvFile" accept=".csv,.txt" hidden></label>
   </div>`;
   $("#logout").onclick=()=>{session=null;renderLogin()};
-  document.querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>renderEditor(el.dataset.open));
+  document.querySelectorAll("[data-open]").forEach(el=>el.onclick=e=>{
+    if(e.target.closest("[data-open5]"))return;
+    renderEditor(el.dataset.open);
+  });
+  document.querySelectorAll("[data-open5]").forEach(el=>el.onclick=e=>{
+    e.stopPropagation();renderEditor(el.dataset.open5);
+  });
   $("#csvFile").onchange=e=>{if(e.target.files[0])importCsv(e.target.files[0])};
 }
 
@@ -179,7 +210,9 @@ function renderEditor(id){
     <div class="rowflex"><button class="linkbtn" id="back">› חזרה לקריאות</button><span class="spacer"></span>
     <span class="tag form">טופס ${j.form}</span><span class="tag ${j.status}">${STATUS[j.status]}</span></div>
     <h1 style="margin:2px 0">${esc(j.property.asset_name)}</h1>
-    <p class="sub" style="margin:0">הפרטים מולאו מהביקורת הקודמת — אמת, תקן רק מה שהשתנה, ורשום תקין או ליקויים.</p>
+    <p class="sub" style="margin:0">${j.form==="5"
+      ?"טופס 5 לאותו לקוח — פרטי הלקוח הועתקו מטופס 4. מלא לוחות, תקינות וחתימה."
+      :"הפרטים מולאו מהביקורת הקודמת — אמת, תקן רק מה שהשתנה, ורשום תקין או ליקויים."}</p>
     <div class="chips">${sections.map(([sid,t])=>`<button class="chip" data-scroll="${sid}">${t}</button>`).join("")}</div>
   </div>
 
@@ -329,22 +362,39 @@ function renderEditor(id){
 /* ---------- אישור שליחה למשרד ---------- */
 function renderSent(j){
   currentId=null;$("#bottom").innerHTML="";window.onscroll=null;
+  const child=j.form==="4"?linkedForm5(j.id):null;
+  const askForm5=j.form==="4"&&!child;
   $("#app").innerHTML=`
   <div class="card" style="text-align:center;padding:28px 18px">
     <div style="font-size:52px;line-height:1">✓</div>
     <h1 style="margin:12px 0 8px">הקובץ נשלח למייל המשרד</h1>
     <p class="sub" style="margin:0 auto 14px;max-width:520px">
-      הטופס המלא של <b>${esc(j.property.asset_name||"הקריאה")}</b> נשלח למייל המשרד וממתין לאישור.
+      טופס ${j.form} המלא של <b>${esc(j.property.asset_name||"הקריאה")}</b> נשלח למייל המשרד וממתין לאישור.
       לאחר אישור המשרד הקובץ יישמר בפריוריטי, בקריאה המתאימה.
     </p>
     <p class="small" style="max-width:520px;margin:0 auto 18px">
       שים לב: זו הדגמה — לא נשלח מייל אמיתי, והשמירה בפריוריטי תופעל בעתיד,
       לאחר חיבור ה-API לפריוריטי ואישור המשרד.
     </p>
-    <button class="btn ok block" id="sentBack">חזרה לקריאות שלי</button>
+    ${askForm5?`
+    <div class="hint" style="text-align:center;margin:0 auto 14px;max-width:520px">
+      <b style="font-size:17px">האם להמשיך וליצור גם טופס 5 לאותו לקוח?</b>
+      <p class="small" style="margin:6px 0 0">טופס 5 ייפתח עם אותם פרטי לקוח, נכס, איש קשר וטכנאי.</p>
+    </div>
+    <button class="btn ok block" id="sentForm5Yes">כן — צור טופס 5</button>
+    <button class="btn sec block" id="sentForm5No" style="margin-top:10px">לא — סיום</button>`
+    :child&&child.status==="draft"?`
+    <button class="btn ok block" id="sentForm5Continue">המשך מילוי טופס 5</button>
+    <button class="btn sec block" id="sentBack" style="margin-top:10px">חזרה לקריאות שלי</button>`
+    :`<button class="btn ok block" id="sentBack">חזרה לקריאות שלי</button>`}
     <button class="btn sec block" id="sentPdf" style="margin-top:10px">הפק PDF מלא</button>
   </div>`;
-  $("#sentBack").onclick=renderList;
+  const back=$("#sentBack");if(back)back.onclick=renderList;
+  const no=$("#sentForm5No");if(no)no.onclick=renderList;
+  const yes=$("#sentForm5Yes");
+  if(yes)yes.onclick=()=>{const f5=createForm5(j);renderEditor(f5.id)};
+  const cont=$("#sentForm5Continue");
+  if(cont)cont.onclick=()=>renderEditor(child.id);
   $("#sentPdf").onclick=async()=>{try{await openPdf(j)}catch(e){toast("הפקת ה-PDF נכשלה: "+e.message,true)}};
   window.scrollTo(0,0);
 }
@@ -436,7 +486,7 @@ async function importCsv(file){
         const path=CSV_MAP[h];
         if(path&&r[i]!=null&&String(r[i]).trim()!=="")setPath(j,path,String(r[i]).trim());
       });
-      if(!["4","5"].includes(String(j.form)))j.form="4";
+      j.form="4"; /* תמיד נפתח טופס 4; טופס 5 נוצר רק בסיום, לבחירת הטכנאי */
       if(!j.inspection.holder_name)j.inspection.holder_name=j.property.asset_name;
       if(!j.inspection.asset_address)
         j.inspection.asset_address=[j.property.street,j.property.house_no,j.property.city].filter(Boolean).join(" ");
