@@ -84,7 +84,7 @@ function seedJobs(){
 }
 
 /* ---------- מצב ---------- */
-const LS="fireFormsDemoV2";
+const LS="fireFormsDemoV3";
 let jobs;
 try{jobs=JSON.parse(localStorage.getItem(LS))||seedJobs()}catch(e){jobs=seedJobs()}
 let session=null; /* {role:'tech',employee} | {role:'office'} */
@@ -109,7 +109,7 @@ function createForm5(parent){
   save();
   return j;
 }
-const STATUS={draft:"טיוטה",office:"נשלח למייל המשרד — ממתין לאישור ולשמירה בפריוריטי",approved:"אושר ונשלח ללקוח"};
+const STATUS={draft:"טיוטה",pending5:"ממתין להשלמת טופס 5 לפני שליחה למשרד",office:"נשלח למייל המשרד — ממתין לאישור ולשמירה בפריוריטי",approved:"אושר ונשלח ללקוח"};
 
 function toast(msg,err){
   const t=$("#toast");t.innerHTML=`<div class="toast${err?" err":""}">${esc(msg)}</div>`;
@@ -167,7 +167,7 @@ function renderList(){
       <span class="tag ${j.status}">${STATUS[j.status]}</span>
       ${j.parentId?`<span class="tag">מקושר לטופס 4 של אותו לקוח</span>`:""}
       ${j.form==="4"&&linkedForm5(j.id)?`<span class="tag office">טופס 5: ${STATUS[linkedForm5(j.id).status]}</span>`:""}</div>
-      ${session.role!=="office"&&j.form==="4"&&linkedForm5(j.id)&&linkedForm5(j.id).status==="draft"
+      ${session.role!=="office"&&j.form==="4"&&linkedForm5(j.id)&&["draft","pending5"].includes(linkedForm5(j.id).status)
         ?`<button class="btn sec block" data-open5="${linkedForm5(j.id).id}">המשך מילוי טופס 5</button>`:""}
     </div>`).join(""):`<div class="card"><p>אין קריאות למספר העובד הזה.</p></div>`}
   <div class="card">
@@ -311,7 +311,9 @@ function renderEditor(id){
   $("#bottom").innerHTML=`<div class="bottombar">
     <button class="btn" id="btnPdf">הפק PDF מלא</button>
     ${office
-      ?`<button class="btn ok" id="btnApprove">אשר ושלח ללקוח</button>`
+      ?(j.status==="pending5"
+        ?`<button class="btn ok" disabled>ממתין להשלמת טופס 5</button>`
+        :`<button class="btn ok" id="btnApprove">אשר ושלח ללקוח</button>`)
       :`<button class="btn ok" id="btnSend">סיום ושליחה למשרד</button>`}
     <button class="btn sec" id="btnSave">שמור טיוטה</button>
   </div>`;
@@ -343,14 +345,31 @@ function renderEditor(id){
   $("#btnPdf").onclick=async()=>{try{await openPdf(j)}catch(e){toast("הפקת ה-PDF נכשלה: "+e.message,true)}};
   const send=$("#btnSend");
   if(send)send.onclick=()=>{
-    j.status="office";
-    j.sent_to_office={email:"queued",priority:"pending",at:new Date().toISOString()};
+    if(j.form==="4"){
+      const child=linkedForm5(j.id);
+      if(child&&!["office","approved"].includes(child.status)){
+        /* טופס 5 נוצר וטרם הושלם — שום דבר לא נשלח עדיין */
+        j.status="pending5";child.status="pending5";save();
+        renderPending5(j);return;
+      }
+      if(child){renderSent(j);return} /* שני הטפסים כבר נשלחו יחד */
+      renderAskForm5(j);return; /* קודם שואלים על טופס 5, רק אז שולחים */
+    }
+    /* סיום טופס 5: שני הטפסים נשלחים יחד למייל המשרד, לא בנפרד */
+    const parent=j.parentId?jobById(j.parentId):null;
+    const at=new Date().toISOString();
+    (parent?[parent,j]:[j]).forEach(x=>{
+      x.status="office";
+      x.sent_to_office={email:"queued",priority:"pending",together:!!parent,at};
+    });
     save();
     renderSent(j);
   };
   const appr=$("#btnApprove");
   if(appr)appr.onclick=async()=>{
-    j.status="approved";save();
+    const pair=j.form==="4"&&linkedForm5(j.id)?[j,linkedForm5(j.id)]
+      :j.parentId&&jobById(j.parentId)?[jobById(j.parentId),j]:[j];
+    pair.forEach(x=>x.status="approved");save();
     toast("הטופס אושר ונשלח ללקוח (הדגמה)");
     try{await openPdf(j)}catch(e){}
     renderList();
@@ -359,43 +378,87 @@ function renderEditor(id){
   initHideOnScroll();
 }
 
-/* ---------- אישור שליחה למשרד ---------- */
-function renderSent(j){
+/* ---------- סיום טופס 4: שואלים על טופס 5 לפני כל שליחה ---------- */
+function renderAskForm5(j){
   currentId=null;$("#bottom").innerHTML="";window.onscroll=null;
-  const child=j.form==="4"?linkedForm5(j.id):null;
-  const askForm5=j.form==="4"&&!child;
   $("#app").innerHTML=`
   <div class="card" style="text-align:center;padding:28px 18px">
     <div style="font-size:52px;line-height:1">✓</div>
-    <h1 style="margin:12px 0 8px">הקובץ נשלח למייל המשרד</h1>
+    <h1 style="margin:12px 0 8px">טופס 4 הושלם</h1>
     <p class="sub" style="margin:0 auto 14px;max-width:520px">
-      טופס ${j.form} המלא של <b>${esc(j.property.asset_name||"הקריאה")}</b> נשלח למייל המשרד וממתין לאישור.
-      לאחר אישור המשרד הקובץ יישמר בפריוריטי, בקריאה המתאימה.
+      טופס 4 של <b>${esc(j.property.asset_name||"הקריאה")}</b> טרם נשלח למשרד.
+    </p>
+    <div class="hint" style="text-align:center;margin:0 auto 14px;max-width:520px">
+      <b style="font-size:17px">האם להמשיך וליצור גם טופס 5 לאותו לקוח?</b>
+      <p class="small" style="margin:6px 0 0">טופס 5 ייפתח עם אותם פרטי לקוח, נכס, איש קשר וטכנאי.
+      בסיום מילוי שני הטפסים הם יישלחו יחד למייל המשרד.</p>
+    </div>
+    <button class="btn ok block" id="askForm5Yes">כן — צור טופס 5</button>
+    <button class="btn sec block" id="askForm5No" style="margin-top:10px">לא — שלח את טופס 4 למשרד</button>
+  </div>`;
+  $("#askForm5Yes").onclick=()=>{
+    const f5=createForm5(j);
+    j.status="pending5";f5.status="pending5";save();
+    renderEditor(f5.id);
+  };
+  $("#askForm5No").onclick=()=>{
+    j.status="office";
+    j.sent_to_office={email:"queued",priority:"pending",together:false,at:new Date().toISOString()};
+    save();
+    renderSent(j);
+  };
+  window.scrollTo(0,0);
+}
+
+/* ---------- טופס 5 נוצר וטרם הושלם: עדיין לא נשלח כלום ---------- */
+function renderPending5(j){
+  currentId=null;$("#bottom").innerHTML="";window.onscroll=null;
+  const child=linkedForm5(j.id);
+  $("#app").innerHTML=`
+  <div class="card" style="text-align:center;padding:28px 18px">
+    <div style="font-size:52px;line-height:1">⏳</div>
+    <h1 style="margin:12px 0 8px">ממתין להשלמת טופס 5 לפני שליחה למשרד</h1>
+    <p class="sub" style="margin:0 auto 14px;max-width:520px">
+      טופס 4 של <b>${esc(j.property.asset_name||"הקריאה")}</b> טרם נשלח.
+      שני הטפסים יישלחו יחד למייל המשרד בסיום מילוי טופס 5.
+    </p>
+    <button class="btn ok block" id="pendingForm5Continue">המשך מילוי טופס 5</button>
+    <button class="btn sec block" id="pendingBack" style="margin-top:10px">חזרה לקריאות שלי</button>
+  </div>`;
+  $("#pendingForm5Continue").onclick=()=>renderEditor(child.id);
+  $("#pendingBack").onclick=renderList;
+  window.scrollTo(0,0);
+}
+
+/* ---------- אישור שליחה למשרד ---------- */
+function renderSent(j){
+  currentId=null;$("#bottom").innerHTML="";window.onscroll=null;
+  const parent=j.form==="5"&&j.parentId?jobById(j.parentId):null;
+  const child=j.form==="4"?linkedForm5(j.id):null;
+  const both=!!(parent||(child&&["office","approved"].includes(child.status)));
+  const form4=parent||j, form5=parent?j:child;
+  $("#app").innerHTML=`
+  <div class="card" style="text-align:center;padding:28px 18px">
+    <div style="font-size:52px;line-height:1">✓</div>
+    <h1 style="margin:12px 0 8px">${both?"שני הטפסים נשלחו יחד למייל המשרד":"טופס 4 נשלח למייל המשרד"}</h1>
+    <p class="sub" style="margin:0 auto 14px;max-width:520px">
+      ${both
+        ?`טופס 4 וטופס 5 המלאים של <b>${esc(j.property.asset_name||"הקריאה")}</b> נשלחו יחד למייל המשרד וממתינים לאישור.`
+        :`טופס 4 המלא של <b>${esc(j.property.asset_name||"הקריאה")}</b> נשלח למייל המשרד וממתין לאישור.`}
+      לאחר אישור המשרד ${both?"הקבצים יישמרו":"הקובץ יישמר"} בפריוריטי, בקריאה המתאימה.
     </p>
     <p class="small" style="max-width:520px;margin:0 auto 18px">
       שים לב: זו הדגמה — לא נשלח מייל אמיתי, והשמירה בפריוריטי תופעל בעתיד,
       לאחר חיבור ה-API לפריוריטי ואישור המשרד.
     </p>
-    ${askForm5?`
-    <div class="hint" style="text-align:center;margin:0 auto 14px;max-width:520px">
-      <b style="font-size:17px">האם להמשיך וליצור גם טופס 5 לאותו לקוח?</b>
-      <p class="small" style="margin:6px 0 0">טופס 5 ייפתח עם אותם פרטי לקוח, נכס, איש קשר וטכנאי.</p>
-    </div>
-    <button class="btn ok block" id="sentForm5Yes">כן — צור טופס 5</button>
-    <button class="btn sec block" id="sentForm5No" style="margin-top:10px">לא — סיום</button>`
-    :child&&child.status==="draft"?`
-    <button class="btn ok block" id="sentForm5Continue">המשך מילוי טופס 5</button>
-    <button class="btn sec block" id="sentBack" style="margin-top:10px">חזרה לקריאות שלי</button>`
-    :`<button class="btn ok block" id="sentBack">חזרה לקריאות שלי</button>`}
-    <button class="btn sec block" id="sentPdf" style="margin-top:10px">הפק PDF מלא</button>
+    <button class="btn ok block" id="sentBack">חזרה לקריאות שלי</button>
+    <button class="btn sec block" data-sent-pdf="${form4.id}" style="margin-top:10px">הפק PDF מלא — טופס 4</button>
+    ${both?`<button class="btn sec block" data-sent-pdf="${form5.id}" style="margin-top:10px">הפק PDF מלא — טופס 5</button>`:""}
   </div>`;
-  const back=$("#sentBack");if(back)back.onclick=renderList;
-  const no=$("#sentForm5No");if(no)no.onclick=renderList;
-  const yes=$("#sentForm5Yes");
-  if(yes)yes.onclick=()=>{const f5=createForm5(j);renderEditor(f5.id)};
-  const cont=$("#sentForm5Continue");
-  if(cont)cont.onclick=()=>renderEditor(child.id);
-  $("#sentPdf").onclick=async()=>{try{await openPdf(j)}catch(e){toast("הפקת ה-PDF נכשלה: "+e.message,true)}};
+  $("#sentBack").onclick=renderList;
+  document.querySelectorAll("[data-sent-pdf]").forEach(b=>b.onclick=async()=>{
+    try{await openPdf(jobById(b.dataset.sentPdf))}catch(e){toast("הפקת ה-PDF נכשלה: "+e.message,true)}
+  });
   window.scrollTo(0,0);
 }
 
